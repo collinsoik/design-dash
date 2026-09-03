@@ -8,10 +8,11 @@ import type {
   VoteResponse,
 } from "@design-dash/shared";
 
-const API_URL =
+const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
   process.env.NEXT_PUBLIC_SERVER_URL ||
-  "http://localhost:3001";
+  "http://localhost:3001"
+).trim();
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
