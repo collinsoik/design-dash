@@ -50,9 +50,6 @@ function PlayPageContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Team info gate (group mode)
-  const [teamInfoReady, setTeamInfoReady] = useState(false);
-
   // Discussion prompts (group mode)
   const [revealedDecisions, setRevealedDecisions] = useState<Set<string>>(
     new Set()
@@ -154,7 +151,9 @@ function PlayPageContent() {
     if (!draft) return false;
     if (decision.type === "multiple_choice") return draft.choiceId !== null;
     if (decision.type === "tradeoff_slider") return true; // slider always has a value
-    if (decision.type === "branching_path") return draft.branchId !== null;
+    if (decision.type === "branching_path") {
+      return draft.branchId !== null && draft.followUpChoiceId !== null;
+    }
     return false;
   }
 
@@ -184,8 +183,8 @@ function PlayPageContent() {
       decisions.push(decision);
     }
 
-    if (decisions.length === 0) {
-      setError("Please answer at least one decision before submitting.");
+    if (decisions.length !== caseStudy.decisions.length || answeredCount !== caseStudy.decisions.length) {
+      setError("Please complete every decision and follow-up before submitting.");
       return;
     }
 
@@ -233,19 +232,11 @@ function PlayPageContent() {
             {assignedTeamName}
           </p>
           <p className="text-text-secondary mb-6">
-            Your team&apos;s decisions have been recorded.
+            Your team&apos;s decisions have been recorded. Wait for your presenter to share the results.
           </p>
-          <div className="flex gap-3 justify-center">
-            <button
-              onClick={() => router.push(`/gallery/${gameCode}`)}
-              className="btn-primary"
-            >
-              View Gallery
-            </button>
-            <button onClick={() => router.push("/")} className="btn-ghost">
-              Home
-            </button>
-          </div>
+          <button onClick={() => router.push("/")} className="btn-ghost">
+            Home
+          </button>
         </div>
       </main>
     );
@@ -256,63 +247,6 @@ function PlayPageContent() {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-primary">
         <p className="text-text-tertiary animate-pulse">Loading...</p>
-      </main>
-    );
-  }
-
-  // ─── TEAM SETUP (group mode) ───
-  if (groupMode && !teamInfoReady) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4 bg-surface-primary">
-        <div className="card-elevated max-w-md w-full">
-          <h2 className="text-xl font-bold text-text-primary mb-2 text-center">
-            Team Setup
-          </h2>
-          <p className="text-text-secondary text-center mb-6">
-            Enter your game code before starting decisions
-          </p>
-
-          <div className="space-y-4">
-            <div>
-              <label className="text-sm font-medium text-text-secondary block mb-1">
-                Game Code
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={gameCode}
-                onChange={(e) => handleCodeChange(e.target.value)}
-                placeholder="1234"
-                maxLength={4}
-                className="input font-mono tracking-widest text-center text-xl"
-              />
-            </div>
-          </div>
-
-          <div className="text-center mt-6">
-            <button
-              onClick={() => setTeamInfoReady(true)}
-              disabled={gameCode.length !== 4}
-              className="btn-primary text-lg px-8 py-3 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Start Decisions
-            </button>
-          </div>
-
-          <button
-            onClick={() => setShowBriefing(true)}
-            className="btn-ghost text-sm w-full mt-4"
-          >
-            View Briefing
-          </button>
-        </div>
-
-        {showBriefing && (
-          <CaseStudyBriefing
-            caseStudy={caseStudy}
-            onReady={() => setShowBriefing(false)}
-          />
-        )}
       </main>
     );
   }
@@ -374,13 +308,7 @@ function PlayPageContent() {
               Submit Your Design
             </h2>
 
-            {groupMode && teamInfoReady ? (
-              <p className="text-base text-text-secondary text-center">
-                Submitting to game{" "}
-                <strong>{gameCode}</strong>
-              </p>
-            ) : (
-              <>
+            <>
                 <p className="text-sm text-text-secondary text-center">
                   Enter the game code from your presenter
                 </p>
@@ -399,8 +327,7 @@ function PlayPageContent() {
                     className="input font-mono tracking-widest text-center text-xl"
                   />
                 </div>
-              </>
-            )}
+            </>
 
             {error && (
               <p className="text-sm text-accent-red text-center">{error}</p>
@@ -415,7 +342,7 @@ function PlayPageContent() {
               </button>
               <button
                 onClick={handleSubmit}
-                disabled={submitting || gameCode.length !== 4}
+                disabled={submitting || gameCode.length !== 4 || answeredCount !== totalDecisions}
                 className="btn-green text-lg px-10 py-3 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {submitting ? "Submitting..." : "Submit Design"}
@@ -438,7 +365,7 @@ function PlayPageContent() {
   const decision = allDecisions[currentDecisionIndex];
   const draft = drafts[decision.id];
   const isRevealed = !groupMode || revealedDecisions.has(decision.id);
-  const canGoNext = isDecisionAnswered(decision) || !groupMode;
+  const canGoNext = isDecisionAnswered(decision);
 
   return (
     <main className="min-h-screen bg-surface-primary">
@@ -676,7 +603,8 @@ function PlayPageContent() {
 
           <button
             onClick={() => setCurrentDecisionIndex((i) => i + 1)}
-            className="btn-primary text-lg px-8 py-3"
+            disabled={!canGoNext}
+            className="btn-primary text-lg px-8 py-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <span className="flex items-center gap-2">
               {currentDecisionIndex === totalDecisions - 1

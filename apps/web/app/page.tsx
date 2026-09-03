@@ -31,8 +31,8 @@ export default function LandingPage() {
         <h1 className="text-5xl md:text-6xl font-bold text-text-primary mb-4 tracking-tight">
           DesignDash
         </h1>
-        <p className="text-lg text-text-secondary">
-          Make Design Decisions. Together.
+        <p className="text-lg text-text-secondary max-w-xl mx-auto">
+          Five design decisions. One classroom story. See where your teams agree—and where they don&apos;t.
         </p>
       </div>
 
@@ -41,17 +41,16 @@ export default function LandingPage() {
         {/* PLAY Card (Students) */}
         <div className="flex-1 card flex flex-col items-center justify-center min-h-[260px]">
           <h2 className="text-lg font-semibold text-text-primary mb-4 text-center">
-            Play
+            Participate
           </h2>
           <p className="text-text-secondary text-sm text-center mb-6 leading-relaxed">
-            Go through the design decisions at your own pace.
-            Submit with the game code when you&apos;re ready.
+            Complete all five decisions at your own pace. Enter your presenter&apos;s code only when you submit.
           </p>
           <button
             onClick={() => router.push("/play")}
             className="btn-primary"
           >
-            Start Playing
+            Start Decisions
           </button>
         </div>
 
@@ -63,10 +62,10 @@ export default function LandingPage() {
         {/* PRESENT Card (Teacher) */}
         <div className="flex-1 card flex flex-col items-center justify-center min-h-[260px]">
           <h2 className="text-lg font-semibold text-text-primary mb-4 text-center">
-            Present a Game
+            Present Results
           </h2>
           <p className="text-text-secondary text-sm text-center mb-6 leading-relaxed">
-            Create a game code. Players choose their own case study.
+            Create a game, share its code, watch teams arrive, then present five live result slides.
           </p>
           <button
             onClick={handleCreate}

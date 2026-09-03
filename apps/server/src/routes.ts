@@ -127,7 +127,7 @@ router.post("/games", (req, res) => {
     caseStudyId,
     currentRound: 0,
     totalRounds,
-    phase: "presenting",
+    phase: "submission",
     submissions: {},
     votes: {},
     createdAt: Date.now(),
@@ -239,8 +239,8 @@ router.post("/games/:code/submit", (req, res) => {
     return;
   }
 
-  if (!Array.isArray(decisions) || decisions.length === 0) {
-    res.status(400).json({ error: "At least one decision is required" });
+  if (!Array.isArray(decisions)) {
+    res.status(400).json({ error: "decisions must be an array" });
     return;
   }
 
@@ -251,10 +251,54 @@ router.post("/games/:code/submit", (req, res) => {
     return;
   }
 
-  const validIds = new Set(caseStudy.decisions.map((d) => d.id));
+  if (submissionCaseStudyId !== game.caseStudyId) {
+    res.status(400).json({ error: "Submission case study does not match this game" });
+    return;
+  }
+
+  if (decisions.length !== caseStudy.decisions.length) {
+    res.status(400).json({
+      error: `All ${caseStudy.decisions.length} decisions and follow-up choices are required`,
+    });
+    return;
+  }
+
+  const decisionsById = new Map(caseStudy.decisions.map((d) => [d.id, d]));
+  const seenIds = new Set<string>();
   for (const d of decisions) {
-    if (!d.decisionPointId || !validIds.has(d.decisionPointId)) {
-      res.status(400).json({ error: `Invalid decision point: ${d.decisionPointId}` });
+    const definition = decisionsById.get(d?.decisionPointId);
+    if (!definition) {
+      res.status(400).json({ error: `Invalid decision point: ${d?.decisionPointId ?? "missing"}` });
+      return;
+    }
+    if (seenIds.has(d.decisionPointId)) {
+      res.status(400).json({ error: `Duplicate decision point: ${d.decisionPointId}` });
+      return;
+    }
+    seenIds.add(d.decisionPointId);
+
+    if (definition.type === "branching_path") {
+      const branch = definition.branches?.find((b) => b.id === d.branchId);
+      if (!branch) {
+        res.status(400).json({ error: `Choose a valid main option for ${definition.scenarioText}` });
+        return;
+      }
+      if (!branch.followUp.choices.some((choice) => choice.id === d.followUpChoiceId)) {
+        res.status(400).json({ error: `Choose a valid follow-up for ${branch.label}` });
+        return;
+      }
+    } else if (definition.type === "multiple_choice") {
+      if (!definition.choices?.some((choice) => choice.id === d.choiceId)) {
+        res.status(400).json({ error: `Choose a valid option for ${definition.scenarioText}` });
+        return;
+      }
+    } else if (
+      typeof d.sliderValue !== "number" ||
+      !Number.isFinite(d.sliderValue) ||
+      d.sliderValue < 0 ||
+      d.sliderValue > 100
+    ) {
+      res.status(400).json({ error: `Choose a valid slider value for ${definition.scenarioText}` });
       return;
     }
   }

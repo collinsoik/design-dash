@@ -1,535 +1,98 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { CASE_STUDIES, DESIGN_PHASES, AWARD_CATEGORIES, TEAM_COLORS, type CaseStudy, type GamePublic, type AwardResult } from "@design-dash/shared";
-import { getGame, advanceGame, goBackGame, getDesigns } from "@/lib/api";
-import CaseStudyBriefing from "@/components/tutorial/CaseStudyBriefing";
+import { CASE_STUDIES, DESIGN_PHASES, type DecisionPoint, type DesignsResponse, type GamePublic, type Submission } from "@design-dash/shared";
+import { advanceGame, getDesigns, getGame } from "@/lib/api";
+
+const COLORS = ["#F17B8D", "#F0C94B", "#4ACA9A", "#5B9BD5", "#A78BDA"];
 
 export default function PresenterPage() {
   const { code } = useParams<{ code: string }>();
   const router = useRouter();
-
   const [game, setGame] = useState<GamePublic | null>(null);
-  const [caseStudy, setCaseStudy] = useState<CaseStudy | null>(null);
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [results, setResults] = useState<DesignsResponse | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [slide, setSlide] = useState(0);
   const [error, setError] = useState("");
-  const [advancing, setAdvancing] = useState(false);
-  const [goingBack, setGoingBack] = useState(false);
-  const [showBriefing, setShowBriefing] = useState(false);
-  const [awards, setAwards] = useState<AwardResult[]>([]);
-  const [submissionNames, setSubmissionNames] = useState<string[]>([]);
+  const [closing, setClosing] = useState(false);
+  const study = useMemo(() => CASE_STUDIES.find((item) => item.id === game?.caseStudyId) || null, [game?.caseStudyId]);
+  const showingResults = Boolean(game && !["presenting", "submission"].includes(game.phase));
 
-  // Load admin token from sessionStorage
-  useEffect(() => {
-    const token = sessionStorage.getItem(`admin-${code}`);
-    if (!token) {
-      setError("No admin token found. Please create a new game from the home page.");
-      return;
-    }
-    setAdminToken(token);
+  useEffect(() => setToken(sessionStorage.getItem(`admin-${code}`)), [code]);
+  const refresh = useCallback(async () => {
+    try {
+      const next = await getGame(code);
+      setGame(next); setError("");
+      if (!["presenting", "submission"].includes(next.phase)) setResults(await getDesigns(code));
+    } catch (err: any) { setError(err.message || "Could not load this game"); }
   }, [code]);
-
-  // Fetch game state
-  const fetchGame = useCallback(async () => {
-    try {
-      const g = await getGame(code);
-      setGame(g);
-      const cs = CASE_STUDIES.find((c) => c.id === g.caseStudyId);
-      if (cs) setCaseStudy(cs);
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }, [code]);
-
+  useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
-    fetchGame();
-  }, [fetchGame]);
+    if (!game || showingResults) return;
+    const timer = window.setInterval(refresh, 2000);
+    return () => window.clearInterval(timer);
+  }, [game?.phase, refresh, showingResults]);
 
-  // Poll for submissions in submission phase and votes in voting phase
+  const goTo = useCallback((index: number) => {
+    if (study) setSlide(Math.max(0, Math.min(study.decisions.length - 1, index)));
+  }, [study]);
   useEffect(() => {
-    if (!game || (game.phase !== "submission" && game.phase !== "voting")) return;
-    const interval = setInterval(fetchGame, 3000);
-    return () => clearInterval(interval);
-  }, [game?.phase, fetchGame]);
+    if (!showingResults) return;
+    const handler = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight" || event.key === " ") { event.preventDefault(); goTo(slide + 1); }
+      if (event.key === "ArrowLeft") { event.preventDefault(); goTo(slide - 1); }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [goTo, showingResults, slide]);
 
-  // Fetch awards when entering awards phase
-  useEffect(() => {
-    if (!game || game.phase !== "awards") return;
-    (async () => {
-      try {
-        const data = await getDesigns(code);
-        setAwards(data.awards || []);
-        setSubmissionNames(data.submissions.map((s) => s.teamName));
-      } catch {}
-    })();
-  }, [game?.phase, code]);
-
-  // Fetch submission names for voting phase display
-  useEffect(() => {
-    if (!game || (game.phase !== "voting" && game.phase !== "gallery")) return;
-    (async () => {
-      try {
-        const data = await getDesigns(code);
-        setSubmissionNames(data.submissions.map((s) => s.teamName));
-      } catch {}
-    })();
-  }, [game?.phase, code]);
-
-  async function handleAdvance() {
-    if (!adminToken) return;
-    setAdvancing(true);
-    try {
-      const updated = await advanceGame(code, adminToken);
-      setGame(updated);
-    } catch (err: any) {
-      setError(err.message);
-    }
-    setAdvancing(false);
+  async function closeSubmissions() {
+    if (!token || !game?.submittedTeams.length || !window.confirm("Close submissions and present the results? Teams will not be able to submit after this.")) return;
+    setClosing(true);
+    try { setGame(await advanceGame(code, token)); setResults(await getDesigns(code)); }
+    catch (err: any) { setError(err.message || "Could not close submissions"); }
+    finally { setClosing(false); }
   }
 
-  async function handleGoBack() {
-    if (!adminToken) return;
-    setGoingBack(true);
-    try {
-      const updated = await goBackGame(code, adminToken);
-      setGame(updated);
-    } catch (err: any) {
-      setError(err.message);
-    }
-    setGoingBack(false);
-  }
-
-  if (error && !game) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4 bg-surface-primary">
-        <div className="card-elevated text-center max-w-md">
-          <p className="text-accent-red mb-4">{error}</p>
-          <button onClick={() => router.push("/")} className="btn-primary">
-            Back to Home
-          </button>
-        </div>
-      </main>
-    );
-  }
-
-  if (!game || !caseStudy) {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-surface-primary">
-        <p className="text-text-tertiary animate-pulse">Loading game...</p>
-      </main>
-    );
-  }
-
-  const roundDecisions = caseStudy.decisions.filter((d) => d.round === game.currentRound);
-
-  const isLastRound = game.currentRound >= game.totalRounds - 1;
-  const isFirstRound = game.currentRound === 0;
-
-  return (
-    <main className="min-h-screen bg-surface-primary">
-      {/* Top bar */}
-      <header className="bg-white border-b border-border-primary px-6 py-4">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-text-primary">
-              {caseStudy.productName}
-            </h1>
-            <p className="text-sm text-text-secondary">
-              {caseStudy.shortDescription}
-            </p>
-          </div>
-          <div className="text-right">
-            <div className="text-3xl font-mono font-bold text-accent-primary tracking-widest">
-              {code}
-            </div>
-            <p className="text-xs text-text-tertiary mt-1">Game Code</p>
-          </div>
-        </div>
-      </header>
-
-      <div className="max-w-4xl mx-auto px-6 py-8 space-y-8">
-        {/* Phase indicator */}
-        <div className="flex items-center gap-3">
-          {(["presenting", "submission", "gallery", "voting", "awards"] as const).map((p) => {
-            const order = ["presenting", "submission", "gallery", "voting", "awards"];
-            const currentIdx = order.indexOf(game.phase);
-            const thisIdx = order.indexOf(p);
-            return (
-              <div
-                key={p}
-                className={`flex-1 h-2 rounded-full transition-colors ${
-                  thisIdx === currentIdx
-                    ? "bg-accent-primary"
-                    : thisIdx < currentIdx
-                      ? "bg-accent-green"
-                      : "bg-surface-tertiary"
-                }`}
-              />
-            );
-          })}
-        </div>
-
-        {/* ─── PRESENTING PHASE ─── */}
-        {game.phase === "presenting" && (
-          <>
-            {/* Design phase + round indicator */}
-            <div className="text-center space-y-2">
-              {game.currentRound < DESIGN_PHASES.length && (
-                <div className={`inline-block rounded-xl px-5 py-3 ${
-                  game.currentRound === 0 ? "bg-rose-50 border border-rose-200" :
-                  game.currentRound === 1 ? "bg-amber-50 border border-amber-200" :
-                  game.currentRound === 2 ? "bg-emerald-50 border border-emerald-200" :
-                  game.currentRound === 3 ? "bg-blue-50 border border-blue-200" :
-                  "bg-violet-50 border border-violet-200"
-                }`}>
-                  <p className={`text-base font-bold uppercase tracking-wide ${
-                    game.currentRound === 0 ? "text-rose-600" :
-                    game.currentRound === 1 ? "text-amber-600" :
-                    game.currentRound === 2 ? "text-emerald-600" :
-                    game.currentRound === 3 ? "text-blue-600" :
-                    "text-violet-600"
-                  }`}>
-                    Step {game.currentRound + 1}: {DESIGN_PHASES[game.currentRound].name}
-                  </p>
-                  <p className={`text-sm mt-0.5 ${
-                    game.currentRound === 0 ? "text-rose-500" :
-                    game.currentRound === 1 ? "text-amber-500" :
-                    game.currentRound === 2 ? "text-emerald-500" :
-                    game.currentRound === 3 ? "text-blue-500" :
-                    "text-violet-500"
-                  }`}>
-                    {DESIGN_PHASES[game.currentRound].description}
-                  </p>
-                </div>
-              )}
-              <div>
-                <span className="badge-blue text-base px-4 py-1">
-                  Round {game.currentRound + 1} of {game.totalRounds}
-                </span>
-              </div>
-            </div>
-
-            {/* Round scenarios */}
-            <div className="space-y-6">
-              {roundDecisions.map((decision) => (
-                <div key={decision.id} className="card-elevated mb-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="badge-blue">
-                      {decision.type === "multiple_choice"
-                        ? "Choice"
-                        : decision.type === "tradeoff_slider"
-                          ? "Tradeoff"
-                          : "Branch"}
-                    </span>
-                  </div>
-                  <p className="text-lg text-text-primary leading-relaxed mb-2">
-                    {decision.scenarioText}
-                  </p>
-                  {decision.context && (
-                    <p className="text-sm text-text-tertiary italic">
-                      {decision.context}
-                    </p>
-                  )}
-
-                  {/* Show the options so presenter can read them */}
-                  {decision.type === "multiple_choice" && decision.choices && (
-                    <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {decision.choices.map((c) => (
-                        <div key={c.id} className="bg-surface-tertiary rounded-lg p-3">
-                          <p className="text-sm font-semibold text-text-primary">{c.label}</p>
-                          <p className="text-xs text-text-secondary mt-1">{c.description}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {decision.type === "tradeoff_slider" && decision.tradeoff && (
-                    <div className="mt-4 flex justify-between bg-surface-tertiary rounded-lg p-3">
-                      <div>
-                        <p className="text-sm font-semibold text-accent-red">{decision.tradeoff.leftLabel}</p>
-                        <p className="text-xs text-text-secondary">{decision.tradeoff.leftDescription}</p>
-                      </div>
-                      <div className="text-center text-text-tertiary px-4">vs</div>
-                      <div className="text-right">
-                        <p className="text-sm font-semibold text-accent-green">{decision.tradeoff.rightLabel}</p>
-                        <p className="text-xs text-text-secondary">{decision.tradeoff.rightDescription}</p>
-                      </div>
-                    </div>
-                  )}
-
-                  {decision.type === "branching_path" && decision.branches && (
-                    <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {decision.branches.map((b) => (
-                        <div key={b.id} className="bg-surface-tertiary rounded-lg p-3">
-                          <p className="text-sm font-semibold text-text-primary">{b.label}</p>
-                          <p className="text-xs text-text-secondary mt-1">{b.description}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Controls */}
-            <div className="flex items-center justify-between pt-4">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setShowBriefing(true)}
-                  className="btn-ghost"
-                >
-                  View Briefing
-                </button>
-                {!isFirstRound && (
-                  <button
-                    onClick={handleGoBack}
-                    disabled={goingBack}
-                    className="btn-ghost flex items-center gap-2"
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      className="w-4 h-4"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M15.75 19.5L8.25 12l7.5-7.5"
-                      />
-                    </svg>
-                    {goingBack ? "..." : "Previous Round"}
-                  </button>
-                )}
-              </div>
-              <button
-                onClick={handleAdvance}
-                disabled={advancing}
-                className="btn-primary text-lg px-8 py-3"
-              >
-                {advancing
-                  ? "..."
-                  : isLastRound
-                    ? "Open Submissions"
-                    : `Next Round`}
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* ─── SUBMISSION PHASE ─── */}
-        {game.phase === "submission" && (
-          <div className="space-y-6">
-            <div className="text-center">
-              <h2 className="text-2xl font-bold text-text-primary mb-2">
-                Submissions Open
-              </h2>
-              <p className="text-text-secondary">
-                Teams can now submit their designs at{" "}
-                <span className="font-mono font-bold text-accent-primary">{code}</span>
-              </p>
-            </div>
-
-            {/* Submitted teams */}
-            <div className="card-elevated">
-              <h3 className="text-sm font-semibold text-text-secondary uppercase tracking-wide mb-4">
-                Teams Submitted ({game.submittedTeams.length})
-              </h3>
-              {game.submittedTeams.length === 0 ? (
-                <p className="text-text-tertiary text-sm animate-pulse">
-                  Waiting for teams to submit...
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {game.submittedTeams.map((name) => (
-                    <span key={name} className="badge-green text-sm px-3 py-1">
-                      {name}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="text-center pt-4">
-              <button
-                onClick={handleAdvance}
-                disabled={advancing}
-                className="btn-green text-lg px-8 py-3"
-              >
-                {advancing ? "..." : "Show Gallery"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ─── GALLERY PHASE ─── */}
-        {game.phase === "gallery" && (
-          <div className="space-y-6">
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-text-primary">
-                Gallery is Live
-              </h2>
-              <p className="text-text-secondary">
-                Everyone can now view the designs.
-              </p>
-              <button
-                onClick={() => router.push(`/gallery/${code}`)}
-                className="btn-primary text-lg px-8 py-3"
-              >
-                View Gallery
-              </button>
-            </div>
-            <div className="text-center pt-4 border-t border-border-primary">
-              <p className="text-sm text-text-tertiary mb-3">
-                When everyone has seen the designs:
-              </p>
-              <button
-                onClick={handleAdvance}
-                disabled={advancing}
-                className="btn-green text-lg px-8 py-3"
-              >
-                {advancing ? "..." : "Open Voting"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ─── VOTING PHASE ─── */}
-        {game.phase === "voting" && (
-          <div className="space-y-6">
-            <div className="text-center">
-              <p className="text-4xl mb-2">&#127942;</p>
-              <h2 className="text-2xl font-bold text-text-primary mb-2">
-                Voting Open
-              </h2>
-              <p className="text-text-secondary">
-                Teams are voting for awards on their devices
-              </p>
-            </div>
-
-            {/* Award categories */}
-            <div className="card-elevated">
-              <h3 className="text-sm font-semibold text-text-secondary uppercase tracking-wide mb-4">
-                Award Categories
-              </h3>
-              <div className="grid gap-3">
-                {AWARD_CATEGORIES.map((cat) => (
-                  <div key={cat.id} className="bg-surface-tertiary rounded-lg p-3">
-                    <p className="text-base font-semibold text-text-primary">{cat.name}</p>
-                    <p className="text-xs text-text-secondary mt-0.5">{cat.description}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Voted teams */}
-            <div className="card-elevated">
-              <h3 className="text-sm font-semibold text-text-secondary uppercase tracking-wide mb-4">
-                Teams Voted ({game.votedTeams.length} of {game.submittedTeams.length})
-              </h3>
-              {game.votedTeams.length === 0 ? (
-                <p className="text-text-tertiary text-sm animate-pulse">
-                  Waiting for teams to vote...
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {game.votedTeams.map((name) => (
-                    <span key={name} className="badge-green text-sm px-3 py-1">
-                      {name}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="text-center pt-4">
-              <button
-                onClick={handleAdvance}
-                disabled={advancing}
-                className="btn-primary text-lg px-8 py-3"
-              >
-                {advancing ? "..." : "Reveal Awards"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ─── AWARDS PHASE ─── */}
-        {game.phase === "awards" && (
-          <div className="space-y-8">
-            <div className="text-center">
-              <p className="text-5xl mb-3">&#127942;</p>
-              <h2 className="text-3xl font-bold text-text-primary">
-                Design Awards
-              </h2>
-            </div>
-
-            {awards.length > 0 ? (
-              <div className="grid gap-6">
-                {awards.map((award, i) => {
-                  const teamIdx = submissionNames.indexOf(award.winnerTeam);
-                  const color = teamIdx >= 0
-                    ? TEAM_COLORS[teamIdx % TEAM_COLORS.length]
-                    : "#6B7280";
-                  const trophies = ["&#129351;", "&#129352;", "&#129353;"];
-
-                  return (
-                    <div
-                      key={award.categoryId}
-                      className="bg-white rounded-2xl border-2 p-8 text-center shadow-elevated"
-                      style={{ borderColor: color }}
-                    >
-                      <p
-                        className="text-5xl mb-3"
-                        dangerouslySetInnerHTML={{ __html: trophies[i] || "&#127942;" }}
-                      />
-                      <p className="text-sm font-semibold text-text-tertiary uppercase tracking-wide mb-2">
-                        {award.categoryName}
-                      </p>
-                      <p
-                        className="text-4xl font-bold mb-2"
-                        style={{ color }}
-                      >
-                        {award.winnerTeam}
-                      </p>
-                      <p className="text-base text-text-tertiary">
-                        {award.winnerVotes} vote{award.winnerVotes !== 1 ? "s" : ""} out of {award.totalVotes}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-text-tertiary text-center animate-pulse">
-                Loading awards...
-              </p>
-            )}
-
-            <div className="text-center pt-4">
-              <button
-                onClick={() => router.push(`/gallery/${code}`)}
-                className="btn-ghost"
-              >
-                View Full Gallery
-              </button>
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <p className="text-sm text-accent-red text-center">{error}</p>
-        )}
-      </div>
-
-      {/* Briefing modal */}
-      {showBriefing && (
-        <CaseStudyBriefing
-          caseStudy={caseStudy}
-          onReady={() => setShowBriefing(false)}
-        />
-      )}
-    </main>
+  if (error && !game) return <Status message={error} action={() => router.push("/")} />;
+  if (!game || !study) return <Status message="Loading game…" />;
+  if (!showingResults) return (
+    <main className="waiting-room"><div className="waiting-glow waiting-glow-one" /><div className="waiting-glow waiting-glow-two" />
+      <section className="waiting-content"><p className="eyebrow">DesignDash · Presenter</p><h1>Join with code</h1>
+        <div className="game-code" aria-label={`Game code ${code.split("").join(" ")}`}>{code}</div>
+        <p className="waiting-instruction">Complete all five decisions, then enter this code when you submit.</p>
+        <div className="submission-panel"><div className="submission-count"><strong>{game.submittedTeams.length}</strong><span>{game.submittedTeams.length === 1 ? "team ready" : "teams ready"}</span></div>
+          <div className="team-list" aria-live="polite">{game.submittedTeams.length ? game.submittedTeams.map((name, index) => <span className="team-pill" style={{ animationDelay: `${index * 70}ms` }} key={name}>{name}</span>) : <span className="waiting-pulse">Waiting for the first team…</span>}</div></div>
+        {game.phase === "presenting" && <p className="legacy-note">This older game is still in its legacy presenting phase.</p>}
+        {!token && <p className="error-text">This browser does not have the presenter key for this game.</p>}{error && <p className="error-text">{error}</p>}
+        <button className="present-button" disabled={!token || !game.submittedTeams.length || closing || game.phase !== "submission"} onClick={closeSubmissions}>{closing ? "Closing…" : "Close Submissions & Present"}</button>
+      </section></main>
   );
+
+  const decisions = [...study.decisions].sort((a, b) => a.order - b.order);
+  const current = decisions[slide];
+  return <main className="results-deck" style={{ "--slide-color": COLORS[slide] } as React.CSSProperties}>
+    <header className="deck-header"><div><span className="eyebrow">Decision {slide + 1} of {decisions.length}</span><strong>{DESIGN_PHASES[current.round]?.name || `Round ${current.round + 1}`}</strong></div>
+      <div className="deck-actions"><span>{results?.submissions.length || 0} teams</span><button onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()}>Fullscreen</button></div></header>
+    <section className="result-slide" key={current.id}><div className="slide-title"><span>{String(slide + 1).padStart(2, "0")}</span><h1>{current.scenarioText}</h1></div><DecisionResults decision={current} submissions={results?.submissions || []} /></section>
+    <footer className="deck-footer"><button className="deck-button secondary" disabled={slide === 0} onClick={() => goTo(slide - 1)}>← Back</button>
+      <nav className="progress-dots" aria-label="Result slides">{decisions.map((item, index) => <button key={item.id} className={index === slide ? "active" : ""} onClick={() => goTo(index)} aria-label={`Go to result ${index + 1}`} />)}</nav>
+      {slide === decisions.length - 1 ? <button className="deck-button primary" onClick={() => router.push("/")}>Finish Presentation</button> : <button className="deck-button primary" onClick={() => goTo(slide + 1)}>Next →</button>}</footer>
+  </main>;
 }
+
+function DecisionResults({ decision, submissions }: { decision: DecisionPoint; submissions: Submission[] }) {
+  const total = submissions.length;
+  if (decision.type !== "branching_path" || !decision.branches) return <p className="empty-results">No branching results are available.</p>;
+  const valid = new Set(decision.branches.map((branch) => branch.id));
+  const unanswered = submissions.filter((sub) => { const answer = sub.decisions.find((item) => item.decisionPointId === decision.id); return !answer?.branchId || !valid.has(answer.branchId); });
+  const rows = [...decision.branches.map((branch) => ({ branch, label: branch.label, teams: submissions.filter((sub) => sub.decisions.find((item) => item.decisionPointId === decision.id)?.branchId === branch.id) })), ...(unanswered.length ? [{ branch: null, label: "Unanswered", teams: unanswered }] : [])];
+  return <div className="result-grid">{rows.map((row, index) => { const pct = total ? Math.round(row.teams.length / total * 100) : 0; return <article className="result-row" key={row.label} style={{ animationDelay: `${index * 90}ms` }}>
+    <div className="result-summary"><div><h2>{row.label}</h2><span>{row.teams.length} {row.teams.length === 1 ? "team" : "teams"}</span></div><strong>{pct}%</strong></div><div className="bar-track"><div className="bar-fill" style={{ "--bar-width": `${pct}%` } as React.CSSProperties} /></div>
+    <div className="row-teams">{row.teams.map((team) => <span key={team.teamName}>{team.teamName}</span>)}</div>
+    {row.branch && <div className="followups"><p>{row.branch.followUp.scenarioText}</p>{row.branch.followUp.choices.map((choice) => { const names = row.teams.filter((team) => team.decisions.find((item) => item.decisionPointId === decision.id)?.followUpChoiceId === choice.id).map((team) => team.teamName); const branchPct = row.teams.length ? Math.round(names.length / row.teams.length * 100) : 0; return <div className="followup" key={choice.id}><span>{choice.label}</span><div><i style={{ width: `${branchPct}%` }} /></div><b>{names.length} · {branchPct}%</b>{names.length > 0 && <small>{names.join(", ")}</small>}</div>; })}</div>}
+  </article>; })}</div>;
+}
+
+function Status({ message, action }: { message: string; action?: () => void }) { return <main className="min-h-screen flex items-center justify-center"><div className="card-elevated text-center"><p>{message}</p>{action && <button className="btn-primary mt-4" onClick={action}>Back Home</button>}</div></main>; }
