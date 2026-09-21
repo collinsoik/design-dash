@@ -8,18 +8,26 @@ import type {
   VoteResponse,
 } from "@design-dash/shared";
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  process.env.NEXT_PUBLIC_SERVER_URL ||
-  "http://localhost:3001"
-).trim();
+// fetch does not add Next.js's basePath automatically. Keep this prefix when
+// served through opendoorengineering.org's /games/design-dash rewrite as well.
+const API_BASE_PATH = "/games/design-dash";
+const CONNECTION_ERROR = "Could not reach the game server. Please try again.";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_PATH}${path}`, {
+      ...init,
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", ...init?.headers },
+    });
+  } catch {
+    throw new Error(CONNECTION_ERROR);
+  }
+  // A proxy/tunnel outage can return HTML or plain text instead of API JSON.
+  const data = await res.json().catch(() => {
+    throw new Error(CONNECTION_ERROR);
   });
-  const data = await res.json();
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data as T;
 }

@@ -33,16 +33,25 @@ The web app runs at `http://localhost:3000` and the API at `http://localhost:300
 npm run dev:web
 npm run dev:server
 npm run build
+npm run test:api
 ```
 
 Production configuration:
 
 | Variable | Purpose |
 |---|---|
-| `NEXT_PUBLIC_API_URL` | Public API origin used by the web app |
+| `API_URL` | API origin used by the Next.js server proxy (`https://dash-api.collinsoik.dev` in production; defaults to `http://localhost:3001` locally) |
+| `NEXT_PUBLIC_API_URL` | Legacy fallback for `API_URL`; existing deployments can keep this setting |
 | `CORS_ORIGIN` | Comma-separated web origins allowed by the API |
 | `PORT` | API port (defaults to `3001`) |
 | `DB_PATH` | Optional SQLite database location |
+
+The browser calls `/games/design-dash/api/games/...` on the same origin as the
+game. Next.js forwards those requests to the API on Proxmox. This also works
+through the main site's `/games/design-dash/:path*` rewrite, so participant
+submissions and presenter statistics do not depend on browser CORS access to
+the separate API domain. API origins are trimmed to tolerate pasted whitespace
+and trailing slashes. Rebuild the web app after changing the proxy origin.
 
 ## Project layout
 
