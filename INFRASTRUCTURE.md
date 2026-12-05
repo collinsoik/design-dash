@@ -47,7 +47,7 @@ The backend uses plain HTTP REST (no WebSocket/Socket.IO) so it handles lost pac
 
 The backend runs in **Docker** with `restart: unless-stopped`, meaning it auto-restarts on crash and survives reboots (Docker daemon starts on boot).
 
-**Docker Compose:** `/home/collin/design-dash/apps/server/docker-compose.yml`
+**Docker Compose:** `/home/collin/projects/tools/design-dash/apps/server/docker-compose.yml`
 
 **Common commands:**
 
@@ -56,9 +56,9 @@ The backend runs in **Docker** with `restart: unless-stopped`, meaning it auto-r
 | View status | `docker ps` (look for `server-game-server-1`) |
 | View logs | `docker logs server-game-server-1` |
 | Tail logs | `docker logs -f server-game-server-1` |
-| Restart | `cd /home/collin/design-dash/apps/server && docker compose restart` |
-| Rebuild + restart | `cd /home/collin/design-dash/apps/server && docker compose up -d --build` |
-| Stop | `cd /home/collin/design-dash/apps/server && docker compose down` |
+| Restart | `cd /home/collin/projects/tools/design-dash/apps/server && docker compose restart` |
+| Rebuild + restart | `cd /home/collin/projects/tools/design-dash/apps/server && docker compose up -d --build` |
+| Stop | `cd /home/collin/projects/tools/design-dash/apps/server && docker compose down` |
 
 ## Environment
 
